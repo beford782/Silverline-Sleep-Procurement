@@ -1,5 +1,9 @@
 name: Twice-weekly SAM.gov mattress ingest
 
+# A kickoff run gets "[kickoff]" in its title so the RSS ingest (which chains
+# off this workflow) can tell it apart from a manual or cron run.
+run-name: ${{ inputs.kickoff && 'Twice-weekly SAM.gov mattress ingest [kickoff]' || 'Twice-weekly SAM.gov mattress ingest' }}
+
 on:
   schedule:
     # Mondays + Thursdays 13:07 UTC = 08:07 Houston CDT. Off the :00 boundary:
@@ -9,7 +13,19 @@ on:
     # Same-day fallback (17:10 UTC = 12:10 Houston) for a dropped morning
     # slot. A repeat run is safe: dedup makes it a no-op when nothing is new.
     - cron: '10 17 * * 1,4'
+  # PRIMARY trigger since 2026-12-14: an outside timer (cron-job.org, Mon+Thu
+  # 13:00 UTC) calls the workflow_dispatch API with kickoff=true. GitHub's own
+  # cron had drifted to 14-19 hours late (Dec 3/7/10 digests went out after
+  # midnight and tripped the Healthchecks alarm); dispatches start at once.
+  # The kickoff chain is SAM -> RSS (workflow_run) -> digest (workflow_run).
+  # The two crons above stay as a backup; the guard turns them into no-ops
+  # once the kickoff has run.
   workflow_dispatch:
+    inputs:
+      kickoff:
+        description: "Mon/Thu kickoff: also run the RSS ingest and the digest after this"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -32,7 +48,9 @@ jobs:
     steps:
       - name: Look for a successful run of this workflow today
         id: check
-        if: github.event_name == 'schedule'
+        # Kickoff runs are guarded too, so a kickoff after an (unusually
+        # on-time) cron run cannot open a second PR over the same window.
+        if: github.event_name == 'schedule' || inputs.kickoff
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}

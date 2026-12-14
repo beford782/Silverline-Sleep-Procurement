@@ -15,6 +15,13 @@ on:
     # slot; dedup makes a repeat run a no-op, and the digest it triggers is
     # idempotent per day.
     - cron: '55 17 * * 1,4'
+  # PRIMARY trigger since 2026-12-14: chain off the SAM ingest's kickoff run
+  # (see weekly_sam_ingest.yml). workflow_run fires on EVERY SAM completion,
+  # so the guard job below only proceeds for runs titled "[kickoff]"; a SAM
+  # failure still chains, because the feeds don't depend on SAM.
+  workflow_run:
+    workflows: ["Twice-weekly SAM.gov mattress ingest"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -33,12 +40,16 @@ jobs:
   guard:
     name: Skip this cron if today's ingest already succeeded
     runs-on: ubuntu-latest
+    # Ignore SAM completions that were not a kickoff (cron, manual, retries).
+    if: >-
+      github.event_name != 'workflow_run' ||
+      contains(github.event.workflow_run.display_title, '[kickoff]')
     outputs:
       skip: ${{ steps.check.outputs.skip }}
     steps:
       - name: Look for a successful run of this workflow today
         id: check
-        if: github.event_name == 'schedule'
+        if: github.event_name != 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}

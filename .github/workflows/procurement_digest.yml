@@ -46,6 +46,13 @@ jobs:
   guard:
     name: Skip if today's digest was already sent
     runs-on: ubuntu-latest
+    # Since 2026-12-14 the RSS ingest also chains off every SAM completion and
+    # skips itself unless that SAM run was the Mon/Thu kickoff. A skipped RSS
+    # run means "not a digest slot", so it must not trigger a send (otherwise
+    # a manual SAM run on a Tuesday would email an extra digest).
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion != 'skipped'
     outputs:
       skip: ${{ steps.check.outputs.skip }}
     steps:

@@ -199,5 +199,15 @@ One email, one mailbox, every few days:
   12-hour grace. The digest pings it only after the email is sent, so a missed
   or failed Mon/Thu send raises a healthchecks alert without depending on
   GitHub's scheduler or on GitHub notification mail.
+- Mon/Thu kickoff (2026-12-14): GitHub's cron had drifted to 14-19 hours
+  late, so the Dec 3/7/10 digests went out after midnight and tripped the
+  healthcheck. The chain is now started by an outside timer (cron-job.org,
+  Mon+Thu 13:00 UTC) that calls the `workflow_dispatch` API for
+  `weekly_sam_ingest.yml` with `kickoff=true`, using a fine-grained token
+  limited to this repo with Actions read/write only. The run is titled
+  "[kickoff]"; the RSS ingest chains off it via `workflow_run`, and the digest
+  chains off RSS as before. GitHub's own crons stay as a backup and become
+  no-ops through the 20-hour guards. If the digest is late again, first check
+  the cron-job.org job history and whether that token has expired.
 - `NOTIFY_EMAIL_TO` is no longer read by any workflow (the tools keep it only
   as a CLI fallback); it can be deleted from the repo secrets.

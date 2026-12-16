@@ -72,8 +72,10 @@ jobs:
           # Mon/Thu slots are 3+ days apart, so 20 h cannot hide the next slot.
           SINCE=$(date -u -d "20 hours ago" +%FT%TZ)
           # The in-flight run is not "completed", so it cannot match itself.
-          IDS=$(gh api "repos/${GH_REPO}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=50&status=completed" \
-            --jq ".workflow_runs[] | select(.conclusion == \"success\") | select(.created_at >= \"${SINCE}\") | .id" 2>/dev/null || true)
+          # Filter on status in jq, NOT with ?status=completed: that API filter
+          # silently dropped digest #114 on 2026-12-15, so a 2nd digest went out.
+          IDS=$(gh api "repos/${GH_REPO}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=50" \
+            --jq ".workflow_runs[] | select(.status == \"completed\") | select(.conclusion == \"success\") | select(.created_at >= \"${SINCE}\") | .id" 2>/dev/null || true)
           SENT=0
           for id in $IDS; do
             n=$(gh api "repos/${GH_REPO}/actions/runs/${id}/jobs" \

@@ -122,7 +122,7 @@ All adapters dedupe against prior rows **including archives**, so dead leads don
 | `daily_email_ingest.yml` | daily IMAP pull → triage PR (no email; rows surface in the digest) |
 | `weekly_rss_ingest.yml` / `weekly_sam_ingest.yml` | RSS + SAM sweeps |
 | `weekly_email_ingest.yml` | Graph fallback path for the email channel |
-| `procurement_digest.yml` | **the one report.** Assemble the digest (failed runs + pipe health + new rows since last digest + bids + leads + demand + calendar + readiness) and email it over SMTP to the `DIGEST_EMAIL_TO` secret (beford@silverlinesleep.com). Chained to the RSS ingest via `workflow_run`, one fallback cron, and a send-once guard (keys off the "Send digest email" step having succeeded in the last 20 hours). Nothing is posted to a GitHub issue. The old standalone `email_watchdog.yml` is folded in as the "Email-alert pipe health" section |
+| `procurement_digest.yml` | **the one report.** Assemble the digest (failed runs + pipe health + new rows since last digest + bids + leads + demand + calendar + readiness) and email it over SMTP to the `DIGEST_EMAIL_TO` secret (beford@silverlinesleep.com). Chained to the RSS ingest via `workflow_run`, one fallback cron, and a send-once guard (keys off the "Send digest email" step having succeeded since 00:00 UTC of the latest Mon/Thu, so one digest per slot). Nothing is posted to a GitHub issue. The old standalone `email_watchdog.yml` is folded in as the "Email-alert pipe health" section |
 | `ci.yml` | tests + leak/PII checks + `workflow_check` |
 | `cleanup_auto_branches.yml` | hygiene |
 
@@ -207,7 +207,8 @@ One email, one mailbox, every few days:
   limited to this repo with Actions read/write only. The run is titled
   "[kickoff]"; the RSS ingest chains off it via `workflow_run`, and the digest
   chains off RSS as before. GitHub's own crons stay as a backup and become
-  no-ops through the 20-hour guards. If the digest is late again, first check
+  no-ops through the once-per-slot guards (each counts runs since 00:00 UTC of
+  the latest Mon/Thu). If the digest is late again, first check
   the cron-job.org job history and whether that token has expired.
 - `NOTIFY_EMAIL_TO` is no longer read by any workflow (the tools keep it only
   as a CLI fallback); it can be deleted from the repo secrets.

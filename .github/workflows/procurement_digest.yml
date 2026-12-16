@@ -39,7 +39,8 @@ env:
 
 jobs:
   # Send-once guard. A trigger is skipped when a run of this workflow already
-  # SENT today's digest: we look for a completed run from the last 20 hours whose
+  # SENT this Mon/Thu slot's digest: we look for a completed run since the slot
+  # began (00:00 UTC of the latest Mon/Thu) whose
   # "Send digest email" step concluded success (a skipped run also concludes
   # "success", so run conclusion alone is not enough). Manual dispatches always
   # send a fresh digest.
@@ -66,11 +67,15 @@ jobs:
           WORKFLOW_FILE: procurement_digest.yml
           SEND_STEP: Send digest email
         run: |
-          # "Today" is the last 20 hours, NOT the UTC calendar date: on
-          # 2026-09-28 the 20:40 UTC fallback cron fired at 00:31 UTC the next
-          # day, the date had rolled over, and a second digest went out.
-          # Mon/Thu slots are 3+ days apart, so 20 h cannot hide the next slot.
-          SINCE=$(date -u -d "20 hours ago" +%FT%TZ)
+          # One run per Mon/Thu SLOT: count runs since 00:00 UTC of the latest
+          # Monday or Thursday. A fixed "last N hours" window failed both ways:
+          # 20 h let GitHub's backup cron (firing ~21-22 h late by 2026-12)
+          # through, and a longer one would let a manual mid-week run block the
+          # next real slot. The slot rule also covers a cron that lands after
+          # 00:00 UTC the next day (the 2026-09-28 double-send).
+          DOW=$(date -u +%u)   # 1=Mon .. 7=Sun
+          if [ "$DOW" -ge 4 ]; then BACK=$((DOW - 4)); else BACK=$((DOW - 1)); fi
+          SINCE="$(date -u -d "${BACK} days ago" +%F)T00:00:00Z"
           # The in-flight run is not "completed", so it cannot match itself.
           # Filter on status in jq, NOT with ?status=completed: that API filter
           # silently dropped digest #114 on 2026-12-15, so a 2nd digest went out.

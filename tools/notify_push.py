@@ -5,7 +5,7 @@ notify_push.py — email Blake when new mattress opportunities land.
 The awareness layer's "push to the operator." After an ingest run adds rows,
 this emails a short digest of what's new so Blake learns about a fit without
 having to watch GitHub. It selects rows by `created_date` (new rows carry the
-run date), formats a plain-text email, and sends it via Gmail SMTP reusing the
+run date) and are still open, formats a plain-text email, and sends it via Gmail SMTP reusing the
 same app password the IMAP reader uses (no new credential).
 
 Channels/secrets (env):
@@ -53,6 +53,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pipeline  # noqa: E402
 import lead_radar  # noqa: E402
 import demand_radar  # noqa: E402
+import readiness  # noqa: E402
+
+
+# Rows already triaged to an end state are not "new" to the operator, even when
+# they were created inside the digest window. Blank or unknown statuses are NOT
+# listed here, so an odd row still shows rather than disappearing.
+CLOSED_STATUSES = readiness.CLOSED_STATUSES | {"converted"}  # converted: demand radar
+
+
+def drop_closed(rows: list[dict]) -> list[dict]:
+    """Rows still open for a decision (closed/terminal statuses removed)."""
+    return [r for r in rows if (r.get("status") or "").strip().lower() not in CLOSED_STATUSES]
 
 
 def _in_window(value: str, end_date: str, since_days: int) -> bool:
@@ -293,15 +305,23 @@ def main(argv: list[str] | None = None) -> int:
         demand_rows = demand_radar.read_demand_rows(Path(args.demand))[1] if Path(args.demand).exists() else []
         accepts, leads = select_new_rows(active_rows, lead_rows, created_date, args.since_days)
         demand = select_new_demand_rows(demand_rows, created_date, args.since_days)
+        found = len(accepts) + len(leads) + len(demand)
+        accepts, leads, demand = drop_closed(accepts), drop_closed(leads), drop_closed(demand)
+        n_closed = found - len(accepts) - len(leads) - len(demand)
+        closed_note = f"({n_closed} already closed, not shown.)" if n_closed else ""
         if not accepts and not leads and not demand:
             if args.print_only:
                 span = (f"the {args.since_days} days ending {created_date}"
                         if args.since_days else created_date)
                 print(f"No new active-bid, Lead Radar, or Demand Radar rows in {span}.")
+                if closed_note:
+                    print(closed_note)
             else:
                 print(f"notify: nothing new for {created_date}; no email sent.")
             return 0
         subject, body = build_email(accepts, leads, args.pr_url, created_date, demand)
+        if closed_note:
+            body += "\n" + closed_note
 
     if args.print_only:
         print(body)

@@ -217,6 +217,48 @@ class MainDryRunTests(unittest.TestCase):
         self.assertNotIn("DRY RUN", out)
         self.assertNotIn("Subject:", out)
 
+    def _run_window(self) -> tuple[int, str]:
+        return self._run("--active", str(self.active), "--leads", str(self.leads),
+                         "--demand", str(self.demand),
+                         "--created-date", "2026-06-27", "--since-days", "4", "--print")
+
+    def test_closed_rows_are_left_out_of_every_section(self) -> None:
+        pipeline.write_rows_atomic(self.active, [
+            _active_row(opportunity_id="a", title="Open Bid", status="watching",
+                        created_date="2026-06-27"),
+            _active_row(opportunity_id="b", title="Passed Bid", status="no-bid",
+                        created_date="2026-06-27"),
+        ])
+        lead_radar.write_lead_rows_atomic(self.leads, [
+            _lead_row(lead_id="L1", title="Open Lead", status="reviewing",
+                      created_date="2026-06-26"),
+            _lead_row(lead_id="L2", title="Folding Cot", status="no-fit",
+                      created_date="2026-06-26"),
+        ])
+        demand_radar.write_demand_rows_atomic(self.demand, [
+            _demand_row(demand_id="d1", facility_name="Open Hotel", status="watching",
+                        first_seen="2026-06-27"),
+            _demand_row(demand_id="d2", facility_name="Closed Hotel", status="converted",
+                        first_seen="2026-06-27"),
+        ])
+        rc, out = self._run_window()
+        self.assertEqual(rc, 0)
+        for shown in ("Open Bid", "Open Lead", "Open Hotel", "(3 already closed, not shown.)"):
+            self.assertIn(shown, out)
+        for hidden in ("Passed Bid", "Folding Cot", "Closed Hotel"):
+            self.assertNotIn(hidden, out)
+
+    def test_only_closed_rows_reads_as_nothing_new(self) -> None:
+        lead_radar.write_lead_rows_atomic(self.leads, [
+            _lead_row(lead_id="L2", title="Folding Cot", status="no-fit",
+                      created_date="2026-06-26"),
+        ])
+        rc, out = self._run_window()
+        self.assertEqual(rc, 0)
+        self.assertIn("No new active-bid", out)
+        self.assertIn("(1 already closed, not shown.)", out)
+        self.assertNotIn("Folding Cot", out)
+
     def test_print_with_nothing_new_is_a_one_liner(self) -> None:
         rc, out = self._run("--active", str(self.active), "--leads", str(self.leads),
                             "--demand", str(self.demand),
